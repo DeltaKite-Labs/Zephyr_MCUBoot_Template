@@ -1,4 +1,4 @@
-# Feather S3 — Zephyr Blinky + Buttonless BLE OTA
+# Zephyr Blinky + Buttonless BLE OTA
 
 Source project / engineering PoC. Target: Adafruit ESP32-S3 Feather 4 MB Flash / 2 MB PSRAM (non-TFT). Zephyr v4.4.0. Not yet compiled or tested on hardware in the authoring environment.
 
@@ -77,5 +77,6 @@ Original integration code in this project, using upstream dependencies rather th
 - Feather pinout: https://learn.adafruit.com/adafruit-esp32-s3-feather/pinouts
 
 Upstream dependencies retain their respective licenses. Integration code SPDX Apache-2.0.
-#   Z e p h y r _ M C U B o o t _ T e m p l a t e  
+#   Z e p h y r _ M C U B o o t _ T e m p l a t e 
+ 
  
