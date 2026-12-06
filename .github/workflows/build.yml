@@ -1,31 +1,78 @@
 name: Feather S3 Zephyr OTA build
+
 on:
   workflow_dispatch:
   push:
-    paths: ['app/**', 'tools/**', 'west.yml', '.github/workflows/build.yml']
+    paths:
+      - 'app/**'
+      - 'tools/**'
+      - 'west.yml'
+      - '.github/workflows/build.yml'
+
 permissions:
   contents: read
+
 jobs:
   build:
     runs-on: [self-hosted, linux, zephyr-builder]
-    timeout-minutes: 45
+    timeout-minutes: 90
+
     env:
       ZEPHYR_WORKSPACE: /opt/cache/zephyr-v4.4.0
+      ZEPHYR_VERSION: v4.4.0
+
     steps:
       - uses: actions/checkout@v4
-      - name: Build all lab images (not production-signed)
+
+      - name: Check build environment
+        shell: bash
+        run: |
+          whoami
+          hostname
+          west --version
+          cmake --version
+          ninja --version
+          python3 --version
+          df -h
+
+      - name: Initialize Zephyr workspace
         shell: bash
         run: |
           set -euo pipefail
+
+          mkdir -p "$(dirname "$ZEPHYR_WORKSPACE")"
+
+          if [ ! -d "$ZEPHYR_WORKSPACE/.west" ]; then
+            west init \
+              -m https://github.com/zephyrproject-rtos/zephyr \
+              --mr "$ZEPHYR_VERSION" \
+              "$ZEPHYR_WORKSPACE"
+          fi
+
+          cd "$ZEPHYR_WORKSPACE"
+
+          test "$(git -C zephyr describe --tags --exact-match HEAD)" = "$ZEPHYR_VERSION"
+
+          west update
+          west zephyr-export
+          west blobs fetch hal_espressif
+
+      - name: Build all lab images
+        shell: bash
+        run: |
+          set -euo pipefail
+
           repo="$GITHUB_WORKSPACE"
           cd "$ZEPHYR_WORKSPACE"
+
           west topdir
-          git -C zephyr describe --tags --exact-match HEAD
-          west blobs fetch hal_espressif
+
           for profile in v1 v2 rollback; do
-            "$repo/tools/build.sh" "$profile"
+            bash "$repo/tools/build.sh" "$profile"
           done
-      - uses: actions/upload-artifact@v4
+
+      - name: Upload firmware artifacts
+        uses: actions/upload-artifact@v4
         with:
           name: feather-s3-ota-lab
           path: |
