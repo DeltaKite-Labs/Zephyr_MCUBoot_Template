@@ -5,7 +5,7 @@ manifest:
   projects:
     - name: zephyr
       remote: zephyrproject
-      revision: v4.4.0
+      revision: 684c9e8f32e4373a21098559f748f06915f950c9 # v4.4.0
       import: true
   self:
     path: feather_s3_ota

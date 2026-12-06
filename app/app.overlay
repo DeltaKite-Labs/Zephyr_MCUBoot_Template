@@ -1,9 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 #include "boards/flash4m.dtsi"
-/ {
-    aliases { led0 = &feather_led; };
-    chosen { zephyr,code-partition = &slot0_partition; };
-    leds {
-        compatible = "gpio-leds";
-        feather_led: led_13 { gpios = <&gpio0 13 GPIO_ACTIVE_HIGH>; };
-    };
-};
+/* LED and USB serial console are supplied by the Feather board DTS. */
+/ { chosen { zephyr,code-partition = &slot0_partition; }; };

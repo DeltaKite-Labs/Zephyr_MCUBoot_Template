@@ -1,5 +1,16 @@
-/build*/
-/keys/
+# Private signing keys
+keys/
 *.pem
+*.key
+
+# Local secrets
+.env
+.env.local
+
+# Build outputs
+build/
+build-*/
+
+# Python cache
 __pycache__/
-.venv/
+*.pyc

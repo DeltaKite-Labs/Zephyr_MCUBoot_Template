@@ -1,10 +1,7 @@
-# Verification status
+# Verification status — overlay fix
 
-Performed in authoring sandbox:
-- Shell syntax check (`bash -n tools/build.sh`): PASS.
-- Python syntax check (`python -m py_compile tools/check_build.py`): PASS.
-- YAML parsing (west manifest and GitHub workflow): PASS.
-- Flash partition arithmetic: PASS (4 MiB total, contiguous, no overlap).
-- No private keys bundled: PASS.
+Original failure: the shared flash4m.dtsi overrode flash0 ranges with three cells, but the reported Devicetree parser required four. Removed that override (explicit delete for fixed partitions). Both domains include the same file. The official Feather board definition supplies GPIO13 and USB serial; physical flash and PSRAM sizes are explicitly described in the overlay. The four partition offsets and sizes are unchanged. The build script and CI use the exact Zephyr SHA from the supplied runner log instead of relying on local tag presence.
 
-Not performed: west build, Kconfig and devicetree generation, compilation/link, image generation, hardware flashing, BLE connection, OTA, power, fault injection. `west` and Zephyr SDK are not installed in the authoring environment. The code and proposed configuration must be validated on the target workspace. No .bin or .hex artifacts are claimed or provided.
+Checks performed in the authoring sandbox: Bash syntax (including extracted workflow scripts), YAML parse, Python syntax, flash partition arithmetic and shared-overlay checks, archive integrity. No signing key is bundled.
+
+Not performed: full Zephyr preprocessing / Kconfig / CMake / compile / link, signing, real runner cache hit, flashing, BLE OTA, rollback or hardware fault injection. The sandbox has no west, Zephyr SDK or Docker runtime and cannot download them. Build and hardware validation must be completed on the existing worker and Feather before release.

@@ -2,7 +2,10 @@
 #include <zephyr/dt-bindings/gpio/gpio.h>
 &flash0 {
     reg = <0x0 0x400000>;
-    ranges = <0x0 0x0 0x400000>;
+    /* Fixed partitions use flash-relative offsets. Do not add a bus ranges
+     * tuple to flash0: its child address-cell count is not the partition
+     * container address-cell count. */
+    /delete-property/ ranges;
     /delete-node/ partitions;
     partitions {
         compatible = "fixed-partitions";
@@ -14,6 +17,6 @@
         storage_partition: partition@3e0000 { label = "storage"; reg = <0x3e0000 0x20000>; };
     };
 };
-/* Native USB serial/JTAG console on Feather, rather than the devkit UART bridge. */
-&usb_serial { status = "okay"; };
-/ { chosen { zephyr,console = &usb_serial; }; };
+/* Physical Feather variant has 2 MiB PSRAM; this lab does not enable
+ * external RAM allocation in Kconfig. */
+&psram0 { size = <0x200000>; };

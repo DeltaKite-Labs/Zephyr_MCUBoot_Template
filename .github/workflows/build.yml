@@ -14,6 +14,8 @@ jobs:
 
     env:
       ZEPHYR_ESPRESSIF_BLOBS: '1'
+      ZEPHYR_REVISION: '684c9e8f32e4373a21098559f748f06915f950c9'
+      ZEPHYR_SYSBUILD: '1'
 
     steps:
       - name: Checkout repository
@@ -25,24 +27,61 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+
           zephyr-cache doctor
           zephyr-cache status
 
       - name: Build all lab images
+        env:
+          OTA_SIGNING_KEY_PEM: ${{ secrets.OTA_SIGNING_KEY_PEM }}
+
         shell: bash
         run: |
           set -euo pipefail
 
-          zephyr-cache run v4.4.0 -- bash -c '
+          if [[ -z "${OTA_SIGNING_KEY_PEM:-}" ]]; then
+            echo "::error::Missing GitHub Secret OTA_SIGNING_KEY_PEM"
+            exit 1
+          fi
+
+          zephyr-cache run "$ZEPHYR_REVISION" -- bash -c '
             set -euo pipefail
+            umask 077
 
             echo "Zephyr workspace: $ZEPHYR_WORKSPACE"
             echo "Zephyr revision: $ZEPHYR_REVISION"
             echo "Zephyr SDK: $ZEPHYR_SDK_INSTALL_DIR"
 
+            if [[ -z "${OTA_SIGNING_KEY_PEM:-}" ]]; then
+              echo "::error::Signing key unavailable"
+              exit 1
+            fi
+
+            keydir=$(mktemp -d "$RUNNER_TEMP/ota-key.XXXXXX")
+
+            trap "rm -rf -- \"$keydir\"" EXIT
+
+            export OTA_SIGNING_KEY="$keydir/lab-ecdsa.pem"
+
+            printf "%s\n" "$OTA_SIGNING_KEY_PEM" > "$OTA_SIGNING_KEY"
+
+            unset OTA_SIGNING_KEY_PEM
+
+            chmod 600 "$OTA_SIGNING_KEY"
+
+            if [[ ! -s "$OTA_SIGNING_KEY" ]]; then
+              echo "::error::Signing key file is empty"
+              exit 1
+            fi
+
+            echo "Signing key loaded successfully"
+
             for profile in v1 v2 rollback; do
+              echo "Building profile: $profile"
               bash "$GITHUB_WORKSPACE/tools/build.sh" "$profile"
             done
+
+            echo "All firmware profiles built successfully"
           '
 
       - name: Upload firmware artifacts
