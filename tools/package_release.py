@@ -74,7 +74,7 @@ def main() -> int:
             (app / "zephyr.elf", debug / "application.elf", "application-elf"),
             (boot / "zephyr.dts", debug / "mcuboot.zephyr.dts", "bootloader-devicetree"),
             (app / "zephyr.dts", debug / "application.zephyr.dts", "application-devicetree"),
-            (boot / "autogen-pubkey.h", debug / "mcuboot.autogen-pubkey.h", "embedded-public-key-header"),
+            (boot / "autogen-pubkey.c", debug / "mcuboot.autogen-pubkey.c", "embedded-public-key-source"),
             (build / "domains.yaml", debug / "domains.yaml", "sysbuild-domains"),
             (build / "ota-artifact.json", debug / "ota-artifact.json", "build-metadata"),
         ]

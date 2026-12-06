@@ -49,7 +49,7 @@ Do not upload the private key to Git source control, release artifacts, Docker i
 4. The derived public key is compared byte-for-byte (DER SubjectPublicKeyInfo) with the committed trust anchor.
 5. Only file paths and the public-key fingerprint are exported through `GITHUB_ENV`; private-key contents are not.
 6. `tools/build.sh` passes the temporary key path to Sysbuild for application signing and MCUboot public-key generation.
-7. `tools/verify_bootloader_key.py` checks that MCUboot and application `.config` files point at the validated key, compares `autogen-pubkey.h` with `imgtool getpub`, and runs `imgtool verify` on the signed application.
+7. `tools/verify_bootloader_key.py` checks that MCUboot and application `.config` files point at the validated key, compares `autogen-pubkey.c` with `imgtool getpub`, and runs `imgtool verify` on the signed application.
 8. The release packager copies an explicit allowlist of BIN, HEX, ELF, MAP, Devicetree and metadata files. It never copies PEM/private-key files.
 9. An `if: always()` cleanup step removes the temporary signing directory, including after failed builds.
 

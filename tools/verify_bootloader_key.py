@@ -39,7 +39,7 @@ def main() -> int:
     private_key = args.private_key.resolve()
     mcuboot_config = args.mcuboot_build_dir / "zephyr" / ".config"
     app_config = args.app_build_dir / "zephyr" / ".config"
-    generated_header = args.mcuboot_build_dir / "zephyr" / "autogen-pubkey.h"
+    generated_source = args.mcuboot_build_dir / "zephyr" / "autogen-pubkey.c"
     try:
         boot_key = config_value(mcuboot_config, "CONFIG_BOOT_SIGNATURE_KEY_FILE")
         app_key = config_value(app_config, "CONFIG_MCUBOOT_SIGNATURE_KEY_FILE")
@@ -56,21 +56,21 @@ def main() -> int:
     boot_cfg_text = mcuboot_config.read_text(encoding="utf-8", errors="replace")
     if "CONFIG_BOOT_SIGNATURE_TYPE_ECDSA_P256=y" not in boot_cfg_text.splitlines():
         return fail("MCUboot is not configured for ECDSA P-256.")
-    if not generated_header.is_file():
-        return fail(f"MCUboot generated public-key header is missing: {generated_header}")
+    if not generated_source.is_file():
+        return fail(f"MCUboot generated public-key source is missing: {generated_source}. Expected autogen-pubkey.c from the pinned MCUboot CMake build.")
     generated = subprocess.run(
         [sys.executable, str(args.imgtool), "getpub", "-k", str(private_key), "-e", "lang-c"],
         check=True, capture_output=True, text=True,
     ).stdout
-    embedded_header = generated_header.read_text(encoding="utf-8", errors="replace")
-    if normalized_c(generated) != normalized_c(embedded_header):
-        return fail("MCUboot autogen-pubkey.h does not match the public key derived from OTA_SIGNING_KEY_PEM.")
+    embedded_source = generated_source.read_text(encoding="utf-8", errors="replace")
+    if normalized_c(generated) != normalized_c(embedded_source):
+        return fail("MCUboot autogen-pubkey.c does not match the public key derived from OTA_SIGNING_KEY_PEM.")
     subprocess.run(
         [sys.executable, str(args.imgtool), "verify", "-k", str(private_key), str(args.signed_image)],
         check=True, capture_output=True, text=True,
     )
     print("MCUboot key configuration: MATCH.")
-    print("MCUboot embedded public key: MATCH.")
+    print("MCUboot generated public-key source: MATCH.")
     print("Signed application signature: VALID.")
     return 0
 
