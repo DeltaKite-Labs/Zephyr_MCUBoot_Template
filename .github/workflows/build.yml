@@ -6,6 +6,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: feather-s3-ota-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: [self-hosted, Linux, X64, zephyr-builder]
@@ -26,57 +30,142 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          command -v openssl
+          command -v python
           zephyr-cache doctor
           zephyr-cache status
 
-      - name: Build all lab images
+      - name: Load and validate permanent signing key
+        shell: bash
         env:
           OTA_SIGNING_KEY_PEM: ${{ secrets.OTA_SIGNING_KEY_PEM }}
-          OTA_SIGNING_KEY_PEM_B64: ${{ secrets.OTA_SIGNING_KEY_PEM_B64 }}
+        run: |
+          set -euo pipefail
+
+          KEY_DIR="${RUNNER_TEMP}/ota-signing-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          printf 'OTA_SIGNING_KEY_DIR=%s\n' "$KEY_DIR" >> "$GITHUB_ENV"
+
+          if [[ -z "${OTA_SIGNING_KEY_PEM:-}" ]]; then
+            echo "::error title=Missing Signing Key::Required secret OTA_SIGNING_KEY_PEM is missing. Refusing to generate a temporary key."
+            exit 1
+          fi
+
+          TRUSTED_PUBLIC_KEY="${GITHUB_WORKSPACE}/keys/ota-signing-public.pem"
+          if [[ ! -s "$TRUSTED_PUBLIC_KEY" ]]; then
+            echo "::error title=Missing Public Trust Anchor::Commit keys/ota-signing-public.pem derived from the existing provisioned bootloader key."
+            exit 1
+          fi
+
+          umask 077
+          mkdir -p "$KEY_DIR"
+          chmod 700 "$KEY_DIR"
+
+          KEY_FILE="${KEY_DIR}/ota-signing-key.pem"
+          PUB_FILE="${KEY_DIR}/ota-signing-public.pem"
+          DERIVED_DER="${KEY_DIR}/derived-public.der"
+          TRUSTED_DER="${KEY_DIR}/trusted-public.der"
+
+          # Preserve PEM line breaks and normalize Windows CRLF.
+          printf '%s\n' "$OTA_SIGNING_KEY_PEM" | tr -d '\r' > "$KEY_FILE"
+          chmod 600 "$KEY_FILE"
+
+          if ! openssl pkey -in "$KEY_FILE" -passin pass: -check -noout >/dev/null 2>&1; then
+            echo "::error title=Invalid Signing Key::Private key is invalid, encrypted or unsupported."
+            exit 1
+          fi
+
+          if ! openssl pkey -in "$KEY_FILE" -passin pass: -pubout -out "$PUB_FILE" 2>/dev/null; then
+            echo "::error::Cannot extract public key."
+            exit 1
+          fi
+          chmod 600 "$PUB_FILE"
+
+          CURVE_INFO="$(openssl pkey -pubin -in "$PUB_FILE" -text -noout 2>/dev/null)"
+          if ! grep -Eiq 'prime256v1|P-256' <<< "$CURVE_INFO"; then
+            echo "::error title=Wrong Signing Curve::Expected ECDSA P-256."
+            exit 1
+          fi
+
+          if ! openssl pkey -pubin -in "$TRUSTED_PUBLIC_KEY" -outform DER -out "$TRUSTED_DER" 2>/dev/null; then
+            echo "::error::Committed public trust anchor is not a valid public PEM."
+            exit 1
+          fi
+          openssl pkey -pubin -in "$PUB_FILE" -outform DER -out "$DERIVED_DER"
+          if ! cmp -s "$DERIVED_DER" "$TRUSTED_DER"; then
+            echo "::error title=Signing Identity Mismatch::GitHub private key does not match keys/ota-signing-public.pem. Key rotation is not automatic."
+            exit 1
+          fi
+
+          python tools/validate_signing_key.py "$KEY_FILE" \
+            --trusted-public-key "$TRUSTED_PUBLIC_KEY" \
+            --public-output "$PUB_FILE" \
+            --fingerprint-output "${KEY_DIR}/public-key.sha256"
+
+          KEY_FINGERPRINT="$(cat "${KEY_DIR}/public-key.sha256")"
+          {
+            echo "OTA_SIGNING_KEY_FILE=${KEY_FILE}"
+            echo "OTA_SIGNING_PUBLIC_KEY_FILE=${PUB_FILE}"
+            echo "OTA_SIGNING_PUBLIC_KEY_SHA256=${KEY_FINGERPRINT}"
+          } >> "$GITHUB_ENV"
+
+          unset OTA_SIGNING_KEY_PEM
+          echo "::notice::Stable ECDSA P-256 signing identity validated against the committed public trust anchor."
+
+      - name: Build and verify all lab images
         shell: bash
         run: |
           set -euo pipefail
 
+          : "${OTA_SIGNING_KEY_FILE:?Validated signing key path is missing}"
+          : "${OTA_SIGNING_PUBLIC_KEY_FILE:?Derived public key path is missing}"
+          : "${OTA_SIGNING_PUBLIC_KEY_SHA256:?Public key fingerprint is missing}"
+
           zephyr-cache run "$ZEPHYR_REVISION" -- bash -c '
             set -euo pipefail
+            : "${OTA_SIGNING_KEY_FILE:?}"
+            : "${OTA_SIGNING_PUBLIC_KEY_FILE:?}"
+            : "${OTA_SIGNING_PUBLIC_KEY_SHA256:?}"
 
             echo "Zephyr workspace: $ZEPHYR_WORKSPACE"
             echo "Zephyr revision: $ZEPHYR_REVISION"
             echo "Zephyr SDK: $ZEPHYR_SDK_INSTALL_DIR"
+            echo "Signing identity SHA256: $OTA_SIGNING_PUBLIC_KEY_SHA256"
 
-            keydir=$(mktemp -d "$RUNNER_TEMP/ota-key.XXXXXX")
-            trap "rm -rf -- \"$keydir\"" EXIT
-            umask 077
-            export OTA_SIGNING_KEY="$keydir/lab-ecdsa.pem"
-            if [[ -n ${OTA_SIGNING_KEY_PEM:-} && -n ${OTA_SIGNING_KEY_PEM_B64:-} ]]; then
-              echo "ERROR: Set only one of OTA_SIGNING_KEY_PEM or OTA_SIGNING_KEY_PEM_B64." >&2
-              exit 1
-            elif [[ -n ${OTA_SIGNING_KEY_PEM_B64:-} ]]; then
-              printf '%s' "$OTA_SIGNING_KEY_PEM_B64" | base64 --decode > "$OTA_SIGNING_KEY"
-            elif [[ -n ${OTA_SIGNING_KEY_PEM:-} ]]; then
-              # Strip Windows CR characters while preserving PEM line breaks.
-              printf '%s' "$OTA_SIGNING_KEY_PEM" | tr -d '\r' > "$OTA_SIGNING_KEY"
-            else
-              echo "::warning::Temporary lab key: OTA compatibility is limited to this build run. Set a stable signing-key secret."
-              python "$ZEPHYR_WORKSPACE/bootloader/mcuboot/scripts/imgtool.py" keygen -k "$OTA_SIGNING_KEY" -t ecdsa-p256
-            fi
-            python "$GITHUB_WORKSPACE/tools/validate_signing_key.py" "$OTA_SIGNING_KEY"
-            unset OTA_SIGNING_KEY_PEM OTA_SIGNING_KEY_PEM_B64
             for profile in v1 v2 rollback; do
               bash "$GITHUB_WORKSPACE/tools/build.sh" "$profile"
             done
           '
 
-      - name: Upload firmware artifacts
+      - name: Create organized firmware release package
+        shell: bash
+        run: |
+          set -euo pipefail
+          python tools/package_release.py \
+            --project-root "$GITHUB_WORKSPACE" \
+            --output-dir "$RUNNER_TEMP/feather-s3-ota-release-package" \
+            --public-key-sha256 "$OTA_SIGNING_PUBLIC_KEY_SHA256"
+
+      - name: Upload firmware release package
         uses: actions/upload-artifact@v4
         with:
-          name: feather-s3-ota-lab
-          path: |
-            build-*/ota-artifact.json
-            build-*/**/zephyr.signed.bin
-            build-*/mcuboot/zephyr/zephyr.bin
-            build-*/**/zephyr.dts
-            build-*/**/runners.yaml
-            build-*/domains.yaml
+          name: feather-s3-ota-release-package
+          path: ${{ runner.temp }}/feather-s3-ota-release-package.zip
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 30
+
+      - name: Cleanup signing key
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          KEY_DIR="${OTA_SIGNING_KEY_DIR:-${RUNNER_TEMP}/ota-signing-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}}"
+          case "$KEY_DIR" in
+            "${RUNNER_TEMP}"/ota-signing-*)
+              rm -rf -- "$KEY_DIR"
+              ;;
+            *)
+              echo "::error::Refusing to remove an unexpected signing-key path."
+              exit 1
+              ;;
+          esac
+          echo "Temporary signing material removed."

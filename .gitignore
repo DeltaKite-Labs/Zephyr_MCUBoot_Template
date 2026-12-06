@@ -1,16 +1,9 @@
-# Private signing keys
-keys/
+/build*/
+# Keep private signing material out of Git. The public trust anchor is intentionally versioned.
+/keys/*
+!/keys/
+!/keys/ota-signing-public.pem
 *.pem
-*.key
-
-# Local secrets
-.env
-.env.local
-
-# Build outputs
-build/
-build-*/
-
-# Python cache
+!keys/ota-signing-public.pem
 __pycache__/
-*.pyc
+.venv/

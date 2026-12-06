@@ -1,117 +1,58 @@
-
 #!/usr/bin/env bash
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-
 BOARD=adafruit_feather_esp32s3/esp32s3/procpu
 EXPECTED_SHA=684c9e8f32e4373a21098559f748f06915f950c9
-
 profile=${1:-v1}
 
-# Validate build profile
 case "$profile" in
-  v1|v2|rollback)
-    ;;
-  *)
-    echo "Usage: $0 [v1|v2|rollback]" >&2
-    exit 2
-    ;;
+  v1|v2|rollback) ;;
+  *) echo "Usage: $0 [v1|v2|rollback]" >&2; exit 2 ;;
 esac
 
-# Validate build environment
-command -v west >/dev/null || {
-  echo "ERROR: Install west and Zephyr SDK first." >&2
+: "${OTA_SIGNING_KEY_FILE:?OTA_SIGNING_KEY_FILE is required; refusing to generate a fallback key}"
+: "${OTA_SIGNING_PUBLIC_KEY_FILE:?OTA_SIGNING_PUBLIC_KEY_FILE is required}"
+: "${OTA_SIGNING_PUBLIC_KEY_SHA256:?OTA_SIGNING_PUBLIC_KEY_SHA256 is required}"
+: "${RUNNER_TEMP:?RUNNER_TEMP is required}"
+: "${OTA_SIGNING_KEY_DIR:?OTA_SIGNING_KEY_DIR is required}"
+
+command -v west >/dev/null || { echo 'west is unavailable in the worker environment.' >&2; exit 1; }
+TOP=$(west topdir)
+ACTUAL_SHA=$(git -C "$TOP/zephyr" rev-parse HEAD)
+[[ "$ACTUAL_SHA" == "$EXPECTED_SHA" ]] || {
+  echo "Expected Zephyr v4.4.0 ($EXPECTED_SHA), found $ACTUAL_SHA" >&2
   exit 1
 }
 
-TOP=$(west topdir)
+KEY=$(realpath "$OTA_SIGNING_KEY_FILE")
+PUBLIC_KEY=$(realpath "$OTA_SIGNING_PUBLIC_KEY_FILE")
+[[ -s "$KEY" ]] || { echo 'Signing key file is missing or empty.' >&2; exit 1; }
+[[ -s "$PUBLIC_KEY" ]] || { echo 'Derived public key file is missing or empty.' >&2; exit 1; }
 
-ACTUAL_SHA=$(git -C "$TOP/zephyr" rev-parse HEAD)
+python "$ROOT/tools/validate_signing_key.py" "$KEY" \
+  --trusted-public-key "$ROOT/keys/ota-signing-public.pem" \
+  --public-output "$PUBLIC_KEY" \
+  --fingerprint-output "$OTA_SIGNING_KEY_DIR/public-key.sha256"
 
-if [[ "$ACTUAL_SHA" != "$EXPECTED_SHA" ]]; then
-  echo "ERROR: Incorrect Zephyr revision" >&2
-  echo "Expected: $EXPECTED_SHA" >&2
-  echo "Actual:   $ACTUAL_SHA" >&2
-  exit 1
-fi
-
-# Validate signing key
-if [[ -z "${OTA_SIGNING_KEY:-}" ]]; then
-  echo "ERROR: OTA_SIGNING_KEY is not configured." >&2
-  echo "Configure OTA_SIGNING_KEY_PEM in GitHub Actions Secrets." >&2
-  exit 1
-fi
-
-KEY="$OTA_SIGNING_KEY"
-
-if [[ ! -f "$KEY" || ! -s "$KEY" || ! -r "$KEY" ]]; then
-  echo "ERROR: Signing key is missing, empty or unreadable." >&2
-  exit 1
-fi
-
-KEY=$(realpath "$KEY")
-
-# Validate ECDSA P-256 private key
-python - "$KEY" <<'PY'
-import sys
-from pathlib import Path
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import ec
-
-try:
-    key = serialization.load_pem_private_key(
-        Path(sys.argv[1]).read_bytes(),
-        password=None,
-    )
-except Exception:
-    sys.exit("ERROR: Invalid or encrypted PEM private key.")
-
-if not isinstance(key, ec.EllipticCurvePrivateKey):
-    sys.exit("ERROR: Expected an ECDSA private key.")
-
-if not isinstance(key.curve, ec.SECP256R1):
-    sys.exit("ERROR: Expected ECDSA P-256 curve.")
-
-print("Signing key validation: OK")
-PY
-
-# Configure firmware profile
 args=()
-
 if [[ "$profile" != v1 ]]; then
   args+=("-DEXTRA_CONF_FILE=$ROOT/app/$profile.conf")
 fi
 
-# Build information
-echo "========================================"
-echo "Board:    $BOARD"
-echo "Profile:  $profile"
-echo "Zephyr:   $ACTUAL_SHA"
-echo "Sysbuild: enabled"
-echo "Signing:  ECDSA P-256"
-echo "========================================"
-
-# Build MCUboot and signed application
-west build \
-  -p always \
-  --sysbuild \
-  -b "$BOARD" \
-  -d "$ROOT/build-$profile" \
-  "$ROOT/app" \
-  -- \
+BUILD_DIR="$ROOT/build-$profile"
+west build -p always --sysbuild -b "$BOARD" -d "$BUILD_DIR" "$ROOT/app" -- \
   "-DSB_CONFIG_BOOT_SIGNATURE_KEY_FILE=\"$KEY\"" \
   "${args[@]}"
 
-# Validate generated firmware
-python "$ROOT/tools/check_build.py" \
-  "$ROOT/build-$profile" \
-  "$profile"
+IMGTOOL="$TOP/bootloader/mcuboot/scripts/imgtool.py"
+python "$ROOT/tools/verify_bootloader_key.py" \
+  --private-key "$KEY" \
+  --mcuboot-build-dir "$BUILD_DIR/mcuboot" \
+  --app-build-dir "$BUILD_DIR/app" \
+  --imgtool "$IMGTOOL" \
+  --signed-image "$BUILD_DIR/app/zephyr/zephyr.signed.bin"
 
-echo "========================================"
-echo "Build completed: $profile"
-echo "Output: $ROOT/build-$profile"
-echo "========================================"
+python "$ROOT/tools/check_build.py" "$BUILD_DIR" "$profile"
 
-echo "To provision the board once:"
-echo "west flash -d \"$ROOT/build-v1\""
+echo "Profile $profile built and signing identity verified."
