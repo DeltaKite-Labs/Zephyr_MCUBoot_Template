@@ -1,4 +1,3 @@
-
 name: Feather S3 Zephyr OTA build
 
 on:
@@ -27,61 +26,45 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-
           zephyr-cache doctor
           zephyr-cache status
 
       - name: Build all lab images
         env:
-          OTA_SIGNING_KEY_B64: ${{ secrets.OTA_SIGNING_KEY_B64 }}
-
+          OTA_SIGNING_KEY_PEM: ${{ secrets.OTA_SIGNING_KEY_PEM }}
+          OTA_SIGNING_KEY_PEM_B64: ${{ secrets.OTA_SIGNING_KEY_PEM_B64 }}
         shell: bash
         run: |
           set -euo pipefail
 
-          if [[ -z "${OTA_SIGNING_KEY_B64:-}" ]]; then
-            echo "::error::Missing GitHub Secret OTA_SIGNING_KEY_B64"
-            exit 1
-          fi
-
           zephyr-cache run "$ZEPHYR_REVISION" -- bash -c '
             set -euo pipefail
-            umask 077
 
             echo "Zephyr workspace: $ZEPHYR_WORKSPACE"
             echo "Zephyr revision: $ZEPHYR_REVISION"
             echo "Zephyr SDK: $ZEPHYR_SDK_INSTALL_DIR"
 
-            if [[ -z "${OTA_SIGNING_KEY_B64:-}" ]]; then
-              echo "::error::Signing key unavailable"
-              exit 1
-            fi
-
             keydir=$(mktemp -d "$RUNNER_TEMP/ota-key.XXXXXX")
-
             trap "rm -rf -- \"$keydir\"" EXIT
-
+            umask 077
             export OTA_SIGNING_KEY="$keydir/lab-ecdsa.pem"
-
-            printf "%s\n" "$OTA_SIGNING_KEY_B64" > "$OTA_SIGNING_KEY"
-
-            unset OTA_SIGNING_KEY_B64
-
-            chmod 600 "$OTA_SIGNING_KEY"
-
-            if [[ ! -s "$OTA_SIGNING_KEY" ]]; then
-              echo "::error::Signing key file is empty"
+            if [[ -n ${OTA_SIGNING_KEY_PEM:-} && -n ${OTA_SIGNING_KEY_PEM_B64:-} ]]; then
+              echo "ERROR: Set only one of OTA_SIGNING_KEY_PEM or OTA_SIGNING_KEY_PEM_B64." >&2
               exit 1
+            elif [[ -n ${OTA_SIGNING_KEY_PEM_B64:-} ]]; then
+              printf '%s' "$OTA_SIGNING_KEY_PEM_B64" | base64 --decode > "$OTA_SIGNING_KEY"
+            elif [[ -n ${OTA_SIGNING_KEY_PEM:-} ]]; then
+              # Strip Windows CR characters while preserving PEM line breaks.
+              printf '%s' "$OTA_SIGNING_KEY_PEM" | tr -d '\r' > "$OTA_SIGNING_KEY"
+            else
+              echo "::warning::Temporary lab key: OTA compatibility is limited to this build run. Set a stable signing-key secret."
+              python "$ZEPHYR_WORKSPACE/bootloader/mcuboot/scripts/imgtool.py" keygen -k "$OTA_SIGNING_KEY" -t ecdsa-p256
             fi
-
-            echo "Signing key loaded successfully"
-
+            python "$GITHUB_WORKSPACE/tools/validate_signing_key.py" "$OTA_SIGNING_KEY"
+            unset OTA_SIGNING_KEY_PEM OTA_SIGNING_KEY_PEM_B64
             for profile in v1 v2 rollback; do
-              echo "Building profile: $profile"
               bash "$GITHUB_WORKSPACE/tools/build.sh" "$profile"
             done
-
-            echo "All firmware profiles built successfully"
           '
 
       - name: Upload firmware artifacts
