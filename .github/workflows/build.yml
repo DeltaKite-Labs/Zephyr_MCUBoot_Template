@@ -33,14 +33,14 @@ jobs:
 
       - name: Build all lab images
         env:
-          OTA_SIGNING_KEY_PEM: ${{ secrets.OTA_SIGNING_KEY_PEM }}
+          OTA_SIGNING_KEY_B64: ${{ secrets.OTA_SIGNING_KEY_B64 }}
 
         shell: bash
         run: |
           set -euo pipefail
 
-          if [[ -z "${OTA_SIGNING_KEY_PEM:-}" ]]; then
-            echo "::error::Missing GitHub Secret OTA_SIGNING_KEY_PEM"
+          if [[ -z "${OTA_SIGNING_KEY_B64:-}" ]]; then
+            echo "::error::Missing GitHub Secret OTA_SIGNING_KEY_B64"
             exit 1
           fi
 
@@ -52,7 +52,7 @@ jobs:
             echo "Zephyr revision: $ZEPHYR_REVISION"
             echo "Zephyr SDK: $ZEPHYR_SDK_INSTALL_DIR"
 
-            if [[ -z "${OTA_SIGNING_KEY_PEM:-}" ]]; then
+            if [[ -z "${OTA_SIGNING_KEY_B64:-}" ]]; then
               echo "::error::Signing key unavailable"
               exit 1
             fi
@@ -63,9 +63,9 @@ jobs:
 
             export OTA_SIGNING_KEY="$keydir/lab-ecdsa.pem"
 
-            printf "%s\n" "$OTA_SIGNING_KEY_PEM" > "$OTA_SIGNING_KEY"
+            printf "%s\n" "$OTA_SIGNING_KEY_B64" > "$OTA_SIGNING_KEY"
 
-            unset OTA_SIGNING_KEY_PEM
+            unset OTA_SIGNING_KEY_B64
 
             chmod 600 "$OTA_SIGNING_KEY"
 
