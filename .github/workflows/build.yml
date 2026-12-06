@@ -18,7 +18,7 @@ jobs:
     timeout-minutes: 90
 
     env:
-      ZEPHYR_WORKSPACE: /opt/cache/zephyr-v4.4.0
+      ZEPHYR_WORKSPACE: /opt/zephyr-cache/workspaces/3568e1b6d5cdd51a6b964a2a1d6d29200fea2056
       ZEPHYR_VERSION: v4.4.0
 
     steps:
