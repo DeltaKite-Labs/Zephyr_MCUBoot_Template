@@ -1,75 +1,49 @@
+
 name: Feather S3 Zephyr OTA build
 
 on:
   workflow_dispatch:
-  push:
-    paths:
-      - 'app/**'
-      - 'tools/**'
-      - 'west.yml'
-      - '.github/workflows/build.yml'
 
 permissions:
   contents: read
 
 jobs:
   build:
-    runs-on: [self-hosted, linux, zephyr-builder]
-    timeout-minutes: 90
+    runs-on: [self-hosted, Linux, X64, zephyr-builder]
+    timeout-minutes: 120
 
     env:
-      ZEPHYR_WORKSPACE: /opt/zephyr-cache/workspaces/3568e1b6d5cdd51a6b964a2a1d6d29200fea2056
-      ZEPHYR_VERSION: v4.4.0
+      ZEPHYR_ESPRESSIF_BLOBS: '1'
 
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
-      - name: Check build environment
-        shell: bash
-        run: |
-          whoami
-          hostname
-          west --version
-          cmake --version
-          ninja --version
-          python3 --version
-          df -h
-
-      - name: Initialize Zephyr workspace
+      - name: Check worker environment
         shell: bash
         run: |
           set -euo pipefail
-
-          mkdir -p "$(dirname "$ZEPHYR_WORKSPACE")"
-
-          if [ ! -d "$ZEPHYR_WORKSPACE/.west" ]; then
-            west init \
-              -m https://github.com/zephyrproject-rtos/zephyr \
-              --mr "$ZEPHYR_VERSION" \
-              "$ZEPHYR_WORKSPACE"
-          fi
-
-          cd "$ZEPHYR_WORKSPACE"
-
-          test "$(git -C zephyr describe --tags --exact-match HEAD)" = "$ZEPHYR_VERSION"
-
-          west update
-          west zephyr-export
-          west blobs fetch hal_espressif
+          zephyr-cache doctor
+          zephyr-cache status
 
       - name: Build all lab images
         shell: bash
         run: |
           set -euo pipefail
 
-          repo="$GITHUB_WORKSPACE"
-          cd "$ZEPHYR_WORKSPACE"
+          zephyr-cache run v4.4.0 -- bash -c '
+            set -euo pipefail
 
-          west topdir
+            echo "Zephyr workspace: $ZEPHYR_WORKSPACE"
+            echo "Zephyr revision: $ZEPHYR_REVISION"
+            echo "Zephyr SDK: $ZEPHYR_SDK_INSTALL_DIR"
 
-          for profile in v1 v2 rollback; do
-            bash "$repo/tools/build.sh" "$profile"
-          done
+            for profile in v1 v2 rollback; do
+              bash "$GITHUB_WORKSPACE/tools/build.sh" "$profile"
+            done
+          '
 
       - name: Upload firmware artifacts
         uses: actions/upload-artifact@v4
@@ -83,3 +57,4 @@ jobs:
             build-*/**/runners.yaml
             build-*/domains.yaml
           if-no-files-found: error
+          retention-days: 14
