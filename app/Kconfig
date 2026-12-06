@@ -1,0 +1,19 @@
+mainmenu "Feather S3 OTA lab"
+source "Kconfig.zephyr"
+menu "OTA lab"
+config LAB_OTA_PERIOD_MS
+    int "Connectable window period (ms)"
+    range 1000 3600000
+    default 10000
+config LAB_OTA_WINDOW_MS
+    int "Connectable advertising burst (ms)"
+    range 120 1000
+    default 350
+config LAB_BLINK_MS
+    int "LED toggle interval (ms)"
+    range 100 5000
+    default 500
+config LAB_FORCE_ROLLBACK
+    bool "Reboot without confirmation if running a trial image"
+    default n
+endmenu

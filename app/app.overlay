@@ -1,0 +1,9 @@
+#include "boards/flash4m.dtsi"
+/ {
+    aliases { led0 = &feather_led; };
+    chosen { zephyr,code-partition = &slot0_partition; };
+    leds {
+        compatible = "gpio-leds";
+        feather_led: led_13 { gpios = <&gpio0 13 GPIO_ACTIVE_HIGH>; };
+    };
+};

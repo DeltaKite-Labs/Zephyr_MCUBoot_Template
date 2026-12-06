@@ -1,0 +1,11 @@
+manifest:
+  remotes:
+    - name: zephyrproject
+      url-base: https://github.com/zephyrproject-rtos
+  projects:
+    - name: zephyr
+      remote: zephyrproject
+      revision: v4.4.0
+      import: true
+  self:
+    path: feather_s3_ota

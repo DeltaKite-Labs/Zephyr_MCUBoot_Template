@@ -1,0 +1,19 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+#include <zephyr/dt-bindings/gpio/gpio.h>
+&flash0 {
+    reg = <0x0 0x400000>;
+    ranges = <0x0 0x0 0x400000>;
+    /delete-node/ partitions;
+    partitions {
+        compatible = "fixed-partitions";
+        #address-cells = <1>;
+        #size-cells = <1>;
+        boot_partition: partition@0 { label = "mcuboot"; reg = <0x0 0x20000>; };
+        slot0_partition: partition@20000 { label = "image-0"; reg = <0x20000 0x1e0000>; };
+        slot1_partition: partition@200000 { label = "image-1"; reg = <0x200000 0x1e0000>; };
+        storage_partition: partition@3e0000 { label = "storage"; reg = <0x3e0000 0x20000>; };
+    };
+};
+/* Native USB serial/JTAG console on Feather, rather than the devkit UART bridge. */
+&usb_serial { status = "okay"; };
+/ { chosen { zephyr,console = &usb_serial; }; };

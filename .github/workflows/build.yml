@@ -1,0 +1,38 @@
+name: Feather S3 Zephyr OTA build
+on:
+  workflow_dispatch:
+  push:
+    paths: ['app/**', 'tools/**', 'west.yml', '.github/workflows/build.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: [self-hosted, linux, zephyr-builder]
+    timeout-minutes: 45
+    env:
+      ZEPHYR_WORKSPACE: /opt/cache/zephyr-v4.4.0
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build all lab images (not production-signed)
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_WORKSPACE"
+          cd "$ZEPHYR_WORKSPACE"
+          west topdir
+          git -C zephyr describe --tags --exact-match HEAD
+          west blobs fetch hal_espressif
+          for profile in v1 v2 rollback; do
+            "$repo/tools/build.sh" "$profile"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: feather-s3-ota-lab
+          path: |
+            build-*/ota-artifact.json
+            build-*/**/zephyr.signed.bin
+            build-*/mcuboot/zephyr/zephyr.bin
+            build-*/**/zephyr.dts
+            build-*/**/runners.yaml
+            build-*/domains.yaml
+          if-no-files-found: error
